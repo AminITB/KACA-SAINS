@@ -1,107 +1,77 @@
-<!DOCTYPE html>
-<html lang="id">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>KACA-SAINS v3.0 | All-in-One AI Science Lab</title>
-    <link rel="stylesheet" href="style.css">
-</head>
-<body>
+let subject = 'fisika';
+let mode = 'camera';
+let isCamRunning = false;
+let prevGray = null;
+let motionHistory = [];
+let logCount = 0;
+let simTime = 0;
+let particles = [];
 
-    <header>
-        <div class="brand">
-            <h1 id="appTitle">⚛️ KACA-SAINS | FISIKA</h1>
-            <span>All-in-One Mobile AR & Virtual IPA Lab</span>
-        </div>
-        <span class="badge" id="statusBadge">FISIKA</span>
-    </header>
+const video = document.getElementById('video');
+const procCanvas = document.getElementById('procCanvas');
+const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
+const hudCanvas = document.getElementById('hudGraph');
+const hudCtx = hudCanvas.getContext('2d');
+const simCanvas = document.getElementById('simCanvas');
+const simCtx = simCanvas.getContext('2d');
 
-    <!-- PILIH MATA PELAJARAN -->
-    <div class="subject-nav">
-        <button class="sub-btn active" data-sub="fisika" onclick="selectSubject('fisika')">⚛️ Fisika</button>
-        <button class="sub-btn" data-sub="kimia" onclick="selectSubject('kimia')">🧪 Kimia</button>
-        <button class="sub-btn" data-sub="biologi" onclick="selectSubject('biologi')">🌿 Biologi</button>
-    </div>
+const subjectConfig = {
+    fisika: {
+        color: '#a855f7', title: '⚛️ KACA-SAINS | FISIKA',
+        m1: 'Periode (T)', m2: 'Gravitasi (g)', m3: 'Status Gerak',
+        s1: 'Panjang Tali Bandul (L)', s2: 'Sudut Simpangan Awal (θ)',
+        hint: '💡 Ayunkan benda di depan lingkaran target kamera untuk melacak frekuensi & periode osilasi secara real-time.'
+    },
+    kimia: {
+        color: '#38bdf8', title: '🧪 KACA-SAINS | KIMIA',
+        m1: 'Estimasi pH', m2: 'Ion [H⁺]', m3: 'Sifat Larutan',
+        s1: 'Tetesan Asam HCl (mL)', s2: 'Tetesan Basa NaOH (mL)',
+        hint: '💡 Arahkan target kamera ke larutan indikator alami (kunyit/kubis ungu/teh) untuk mengukur pH & spektrum warna.'
+    },
+    biologi: {
+        color: '#22c55e', title: '🌿 KACA-SAINS | BIOLOGI',
+        m1: 'Indeks Klorofil', m2: 'Laju O₂', m3: 'Kondisi Daun',
+        s1: 'Intensitas Cahaya (%)', s2: 'Kadar CO₂ Lingkungan (%)',
+        hint: '💡 Arahkan kamera ke permukaan daun tanaman untuk memindai indeks klorofil & kesehatan jaringan fotosintesis.'
+    }
+};
 
-    <!-- PILIH MODE INTERAKSI -->
-    <div class="mode-tabs">
-        <button class="tab-btn active" id="tabCam" onclick="switchMode('camera')">📷 Kamera AR Live</button>
-        <button class="tab-btn" id="tabSim" onclick="switchMode('sim')">🎛️ Lab Virtual Sentuh</button>
-    </div>
+function selectSubject(sub) {
+    subject = sub;
+    const cfg = subjectConfig[sub];
+    document.documentElement.style.setProperty('--accent', cfg.color);
+    document.getElementById('appTitle').innerText = cfg.title;
+    document.getElementById('statusBadge').innerText = sub.toUpperCase();
+    document.getElementById('camHint').innerText = cfg.hint;
 
-    <!-- VIEWPORT UTAMA -->
-    <div class="viewport">
-        <div id="cameraView" style="width:100%; height:100%;">
-            <video id="video" autoplay playsinline></video>
-            <div class="ar-hud">
-                <div class="hud-top">
-                    <span class="hud-pill" id="hudLeft">Sensor Optik Aktif</span>
-                    <span class="hud-pill" id="hudRight">AI Vision v3</span>
-                </div>
-                <div class="reticle" id="reticle">
-                    <div class="reticle-label" id="reticleLabel">Arahkan ke Objek</div>
-                </div>
-                <canvas id="hudGraph"></canvas>
-            </div>
-        </div>
-        <canvas id="simCanvas"></canvas>
-    </div>
+    document.querySelectorAll('.sub-btn').forEach(b => b.classList.toggle('active', b.dataset.sub === sub));
+    document.getElementById('m1Label').innerText = cfg.m1;
+    document.getElementById('m2Label').innerText = cfg.m2;
+    document.getElementById('m3Label').innerText = cfg.m3;
+    document.getElementById('s1Label').innerText = cfg.s1;
+    document.getElementById('s2Label').innerText = cfg.s2;
 
-    <!-- PANEL METRIK & KONTROL -->
-    <div class="panel">
-        <div class="metrics">
-            <div class="metric-box">
-                <small id="m1Label">Periode (T)</small>
-                <strong id="m1Val">1.42 s</strong>
-            </div>
-            <div class="metric-box">
-                <small id="m2Label">Gravitasi (g)</small>
-                <strong id="m2Val">9.8 m/s²</strong>
-            </div>
-            <div class="metric-box">
-                <small id="m3Label">Status Gerak</small>
-                <strong id="m3Val">STATIS</strong>
-            </div>
-        </div>
+    initParticles();
+    onSimInput();
+}
 
-        <div class="controls-area">
-            <!-- Kontrol Kamera -->
-            <div id="camControls">
-                <p id="camHint" style="font-size:0.75rem; color:var(--text-muted); margin-bottom:8px;">
-                    💡 Ayunkan benda di depan lingkaran target kamera untuk melacak frekuensi & periode osilasi secara real-time.
-                </p>
-                <div class="btn-row">
-                    <button class="btn btn-primary" id="btnStartCam" onclick="startCamera()">▶ Aktifkan Kamera AR</button>
-                    <button class="btn btn-secondary" id="btnRecordCam" onclick="recordLog()" style="display:none;">📌 Catat Data</button>
-                </div>
-            </div>
+function switchMode(newMode) {
+    mode = newMode;
+    document.getElementById('tabCam').classList.toggle('active', mode === 'camera');
+    document.getElementById('tabSim').classList.toggle('active', mode === 'sim');
 
-            <!-- Kontrol Simulasi Dinamis per Mapel -->
-            <div id="simControls" style="display:none;">
-                <div class="slider-group">
-                    <div class="slider-header">
-                        <span id="s1Label">Panjang Tali Bandul (L)</span>
-                        <span id="s1Val" style="font-weight:bold;">0.50 m</span>
-                    </div>
-                    <input type="range" id="slider1" min="10" max="100" value="50" oninput="onSimInput()">
-                </div>
-                <div class="slider-group">
-                    <div class="slider-header">
-                        <span id="s2Label">Sudut Simpangan Awal (θ)</span>
-                        <span id="s2Val" style="font-weight:bold;">30°</span>
-                    </div>
-                    <input type="range" id="slider2" min="5" max="60" value="30" oninput="onSimInput()">
-                </div>
-                <button class="btn btn-secondary" style="width:100%;" onclick="recordLog()">📌 Simpan Hasil ke Jurnal Praktikum</button>
-            </div>
-        </div>
-
-        <div class="log-box" id="logBox">
-            <div style="color:var(--text-muted); text-align:center;">Jurnal data praktikum IPA masih kosong.</div>
-        </div>
-    </div>
-
-    <canvas id="procCanvas" class="hidden"></canvas>
-    <script src="script.js"></script>
-</body>
-</html>
+    if (mode === 'camera') {
+        document.getElementById('cameraView').style.display = 'block';
+        simCanvas.style.display = 'none';
+        document.getElementById('camControls').style.display = 'block';
+        document.getElementById('simControls').style.display = 'none';
+    } else {
+        document.getElementById('cameraView').style.display = 'none';
+        simCanvas.style.display = 'block';
+        document.getElementById('camControls').style.display = 'none';
+        document.getElementById('simControls').style.display = 'block';
+        initParticles();
+        onSimInput();
+        requestAnimationFrame(renderSimulation);
+    }
+}
