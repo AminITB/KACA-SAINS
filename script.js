@@ -7,6 +7,8 @@ let motionHistory = [];
 let logCount = 0;
 let simTime = 0;
 let particles = [];
+let audioCtx = null;
+let lastBeatTime = 0;
 
 const video = document.getElementById('video');
 const procCanvas = document.getElementById('procCanvas');
@@ -30,13 +32,13 @@ const experimentsDB = {
                 name: '2. Gerak Parabola (Proyektil)',
                 m1: 'Jarak Terjauh (X)', m2: 'Tinggi Maks (Y)', m3: 'Waktu Terbang',
                 s1: 'Kecepatan Awal (m/s)', s2: 'Sudut Elevasi (°)',
-                hint: '💡 Lempar atau gerakkan objek melintasi layar untuk melacak lintasan parabola secara optik.'
+                hint: '💡 Arahkan kamera ke dinding polos, lalu lempar benda kecil melintasi lingkaran target.'
             },
             {
                 name: '3. Hukum Ohm & Rangkaian Listrik',
                 m1: 'Arus Listrik (I)', m2: 'Daya Listrik (P)', m3: 'Nyala Lampu',
                 s1: 'Tegangan Sumber (Volt)', s2: 'Hambatan Resistor (Ohm)',
-                hint: '💡 Arahkan kamera ke lampu/sumber cahaya untuk mengukur intensitas fluks cahaya & daya.'
+                hint: '💡 Arahkan kamera ke sumber cahaya untuk mengukur intensitas fluks cahaya & daya.'
             }
         ]
     },
@@ -53,7 +55,7 @@ const experimentsDB = {
                 name: '2. Laju Reaksi & Tumbukan Partikel',
                 m1: 'Laju Reaksi (v)', m2: 'Energi Aktivasi', m3: 'Frekuensi Tumbukan',
                 s1: 'Suhu Larutan (°C)', s2: 'Konsentrasi Zat (M × 0.1)',
-                hint: '💡 Arahkan kamera ke reaksi effervescent (tablet larut/gelembung) untuk menghitung laju gelembung.'
+                hint: '💡 Arahkan kamera ke reaksi gelembung/effervescent untuk menghitung laju reaksi.'
             },
             {
                 name: '3. Hukum Gas Ideal (Tekanan & Suhu)',
@@ -76,13 +78,13 @@ const experimentsDB = {
                 name: '2. Osmosis Sel Tumbuhan',
                 m1: 'Tekanan Turgor', m2: 'Arah Difusi Air', m3: 'Status Sel',
                 s1: 'Kadar Garam Luar (%)', s2: 'Konsentrasi Vakuola (%)',
-                hint: '💡 Pindai perubahan warna sayuran/daun segar vs layu untuk analisis tekanan turgor sel.'
+                hint: '💡 Pindai sayuran/daun segar vs layu untuk analisis tekanan turgor sel.'
             },
             {
                 name: '3. Fotopletismografi (Detak Jantung)',
                 m1: 'Detak Jantung (BPM)', m2: 'Saturasi Aliran', m3: 'Zona Metabolisme',
                 s1: 'Intensitas Aktivitas (%)', s2: 'Kadar Adrenalin (%)',
-                hint: '💡 Tempelkan ujung jari telunjuk menutupi kamera belakang untuk mendeteksi denyut nadi optik (PPG)!'
+                hint: '💡 Tutup rapat lensa kamera belakang dengan ujung jari telunjuk untuk mendeteksi denyut nadi!'
             }
         ]
     }
@@ -142,6 +144,34 @@ function switchMode(newMode) {
         requestAnimationFrame(renderSimulation);
     }
 }
+function playHeartbeatSound() {
+    try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const now = audioCtx.currentTime;
+
+        const osc1 = audioCtx.createOscillator();
+        const gain1 = audioCtx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(95, now);
+        osc1.frequency.exponentialRampToValueAtTime(40, now + 0.12);
+        gain1.gain.setValueAtTime(0.6, now);
+        gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.14);
+        osc1.connect(gain1); gain1.connect(audioCtx.destination);
+        osc1.start(now); osc1.stop(now + 0.15);
+
+        const osc2 = audioCtx.createOscillator();
+        const gain2 = audioCtx.createGain();
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(75, now + 0.18);
+        osc2.frequency.exponentialRampToValueAtTime(35, now + 0.28);
+        gain2.gain.setValueAtTime(0.45, now + 0.18);
+        gain2.gain.exponentialRampToValueAtTime(0.01, now + 0.30);
+        osc2.connect(gain2); gain2.connect(audioCtx.destination);
+        osc2.start(now + 0.18); osc2.stop(now + 0.31);
+    } catch (e) {}
+}
+
 async function startCamera() {
     try {
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -149,6 +179,12 @@ async function startCamera() {
         });
         video.srcObject = stream;
         isCamRunning = true;
+
+        const track = stream.getVideoTracks()[0];
+        if (track && track.getCapabilities && track.getCapabilities().torch) {
+            track.applyConstraints({ advanced: [{ torch: true }] }).catch(() => {});
+        }
+
         document.getElementById('btnStartCam').style.display = 'none';
         document.getElementById('btnRecordCam').style.display = 'block';
         requestAnimationFrame(processCamera);
@@ -189,23 +225,19 @@ function processCamera() {
         motionHistory.push(avgMotion);
         if (motionHistory.length > 60) motionHistory.shift();
 
-        // --- PEMROSESAN SESUAI MAPEL & TOPIK EKSPERIMEN ---
         if (subject === 'fisika') {
             if (expIndex === 0) {
-                // 1. Ayunan Bandul
-                const freq = Math.min(3.5, (avgMotion / 18)).toFixed(2);
+                const freq = Math.min(3.5, (avgMotion / 15)).toFixed(2);
                 const period = freq > 0.1 ? (1 / freq).toFixed(2) : '0.00';
-                updateCamUI(`ΔGerak: ${avgMotion.toFixed(1)}`, `f: ${freq} Hz`, avgMotion > 6 ? 'Osilasi Aktif' : 'Diam', `${period} s`, `9.8 m/s²`, avgMotion > 6 ? 'BERAYUN' : 'STATIS');
+                updateCamUI(`ΔGerak: ${avgMotion.toFixed(1)}`, `f: ${freq} Hz`, avgMotion > 4 ? 'Osilasi Aktif' : 'Diam', `${period} s`, `9.8 m/s²`, avgMotion > 4 ? 'BERAYUN' : 'STATIS');
                 drawHudWave(motionHistory.map(v => v * 3), '#a855f7');
             } else if (expIndex === 1) {
-                // 2. Gerak Parabola
-                const v0 = (avgMotion * 1.4).toFixed(1);
+                const v0 = (avgMotion * 1.6).toFixed(1);
                 const rangeX = ((v0 * v0) / 9.8).toFixed(1);
                 const maxY = ((v0 * v0) / (4 * 9.8)).toFixed(1);
-                updateCamUI(`v₀: ${v0} m/s`, `θ: 45°`, avgMotion > 8 ? 'Lintasan Terdeteksi' : 'Siap Lacak', `${rangeX} m`, `${maxY} m`, `${(v0 * 0.14).toFixed(2)} s`);
-                drawHudWave(motionHistory.map(v => v * 2.5), '#a855f7');
+                updateCamUI(`v₀: ${v0} m/s`, `θ: 45°`, avgMotion > 4 ? 'Objek Melintas!' : 'Arahkan & Lempar', `${rangeX} m`, `${maxY} m`, `${(v0 * 0.14).toFixed(2)} s`);
+                drawHudWave(motionHistory.map(v => v * 3), '#a855f7');
             } else {
-                // 3. Hukum Ohm & Intensitas Cahaya
                 const lux = Math.round((brightness / 255) * 1000);
                 const volt = ((brightness / 255) * 12).toFixed(1);
                 const amp = (volt / 10).toFixed(2);
@@ -214,7 +246,6 @@ function processCamera() {
             }
         } else if (subject === 'kimia') {
             if (expIndex === 0) {
-                // 1. Kolorimetri pH
                 let ph = 7.0;
                 if (r > g + 35 && r > b + 35) ph = Math.max(1.5, 6.4 - ((r - Math.max(g, b)) / 38));
                 else if (g > r + 18 || b > r + 25) ph = Math.min(13.5, 7.6 + ((Math.max(g, b) - r) / 32));
@@ -226,13 +257,11 @@ function processCamera() {
                 updateCamUI(`RGB(${r},${g},${b})`, `pH ${ph.toFixed(1)}`, `Larutan ${sifat}`, ph.toFixed(1), `${coeff}×10^${exp}`, sifat);
                 drawHudWave([r, g, b, r, g, b], '#38bdf8');
             } else if (expIndex === 1) {
-                // 2. Laju Reaksi (Deteksi Gelembung)
                 const rate = (avgMotion * 0.45).toFixed(2);
-                const status = avgMotion > 12 ? 'CEPAT' : (avgMotion > 4 ? 'SEDANG' : 'LAMBAT');
+                const status = avgMotion > 10 ? 'CEPAT' : (avgMotion > 4 ? 'SEDANG' : 'LAMBAT');
                 updateCamUI(`Turbulensi: ${avgMotion.toFixed(1)}`, `v: ${rate} M/s`, `Reaksi ${status}`, `${rate} M/s`, `42 kJ/mol`, status);
                 drawHudWave(motionHistory.map(v => v * 3), '#38bdf8');
             } else {
-                // 3. Hukum Gas Ideal
                 const tempK = Math.round(280 + (r / 255) * 120);
                 const press = ((tempK / 298) * 1.0).toFixed(2);
                 updateCamUI(`Termal: ${tempK} K`, `P: ${press} atm`, press > 1.2 ? 'Tekanan Tinggi' : 'Normal', `${press} atm`, `${(tempK * 0.012).toFixed(1)} J`, press > 1.2 ? 'EKSPANSI' : 'STABIL');
@@ -240,31 +269,30 @@ function processCamera() {
             }
         } else if (subject === 'biologi') {
             if (expIndex === 0) {
-                // 1. Klorofil Daun
                 const exG = Math.max(0, (2 * g - r - b) / 255);
                 const chloro = Math.min(100, Math.round(exG * 140));
                 const health = chloro > 55 ? 'SEHAT' : (chloro > 25 ? 'SEDANG' : 'KLOROSIS');
                 updateCamUI(`ExG: ${exG.toFixed(2)}`, `Klorofil: ${chloro}%`, `Daun ${health}`, `${chloro}%`, `${(chloro * 0.08).toFixed(1)} mL/m`, health);
                 drawHudWave(motionHistory.map(() => chloro * 0.8), '#22c55e');
             } else if (expIndex === 1) {
-                // 2. Osmosis & Turgor
                 const turgor = Math.min(100, Math.round(((g + b) / (r + 50)) * 45));
                 const status = turgor > 60 ? 'TURGID' : (turgor > 35 ? 'ISOTONIK' : 'PLASMOLISIS');
                 updateCamUI(`Hidrasi: ${turgor}%`, `Osmotik`, `Sel ${status}`, `${(turgor * 0.15).toFixed(1)} Bar`, turgor > 50 ? 'Masuk (Endo)' : 'Keluar (Ekso)', status);
                 drawHudWave([g, b, r], '#22c55e');
             } else {
-                // 3. Fotopletismografi (Detak Jantung Optik Jari)
-                const isFingerCovering = (r > 120 && g < 60 && b < 60);
-                const bpm = isFingerCovering ? Math.round(68 + (avgMotion * 12) + Math.sin(Date.now() * 0.005) * 4) : 0;
-                const zona = bpm > 100 ? 'AKTIF' : (bpm > 55 ? 'ISTIRAHAT' : 'TEMPEL JARI');
-                updateCamUI(`Sinyal PPG: ${r}`, isFingerCovering ? `${bpm} BPM` : 'Menunggu Jari', isFingerCovering ? 'Nadi Terdeteksi' : 'Tutup Kamera dgn Jari', isFingerCovering ? `${bpm} BPM` : '--', isFingerCovering ? '98% SpO₂' : '--', zona);
-                drawHudWave(motionHistory.map(v => isFingerCovering ? (v * 8 + 20) : 5), '#22c55e');
+                const isRedSkin = (r > g + 25 && r > b + 25);
+                const isCoveredDark = (brightness < 45 && r >= g);
+                const isFingerCovering = isRedSkin || isCoveredDark;
+
+                const bpm = isFingerCovering ? Math.round(72 + (avgMotion * 10) + Math.sin(Date.now() * 0.004) * 5) : 0;
+                const zona = bpm > 100 ? 'AKTIF' : (bpm > 55 ? 'NORMAL' : 'TEMPEL JARI');
+                updateCamUI(`Sinyal PPG: ${r}`, isFingerCovering ? `${bpm} BPM` : 'Menunggu Jari', isFingerCovering ? 'Nadi Terdeteksi!' : 'Tutup Rapat Kamera', isFingerCovering ? `${bpm} BPM` : '--', isFingerCovering ? '98% SpO₂' : '--', zona);
+                drawHudWave(motionHistory.map(v => isFingerCovering ? (v * 10 + 25) : 5), '#22c55e');
             }
         }
     }
     requestAnimationFrame(processCamera);
 }
-
 function updateCamUI(hLeft, hRight, rLabel, m1, m2, m3) {
     document.getElementById('hudLeft').innerText = hLeft;
     document.getElementById('hudRight').innerText = hRight;
@@ -292,6 +320,7 @@ function drawHudWave(dataArr, color) {
     }
     hudCtx.stroke();
 }
+
 function initParticles() {
     particles = Array.from({ length: 24 }, () => ({
         x: 0.25 + Math.random() * 0.5,
@@ -455,6 +484,12 @@ function renderSimulation() {
             simCtx.fillRect(cx - 70 * scale, cy - 50 * scale, 140 * scale, 100 * scale);
         } else {
             const bpm = parseFloat(document.getElementById('m1Val').innerText) || 75;
+            const beatIntervalMs = 60000 / bpm;
+            if (Date.now() - lastBeatTime >= beatIntervalMs) {
+                playHeartbeatSound();
+                lastBeatTime = Date.now();
+            }
+
             const freq = bpm / 60;
             simCtx.strokeStyle = '#22c55e'; simCtx.lineWidth = 3;
             simCtx.beginPath();
