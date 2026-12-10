@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>KACA-SAINS v4.0 | Multi-Experiment AI Science Lab</title>
+    <title>KACA-SAINS v4.0 | All-in-One AI Science Lab</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -11,34 +11,32 @@
     <header>
         <div class="brand">
             <h1 id="appTitle">⚛️ KACA-SAINS | FISIKA</h1>
-            <span>9 Modul Praktikum AR & Virtual IPA SMA</span>
+            <span>15 Modul Praktikum AR & Virtual IPA SMA</span>
         </div>
         <span class="badge" id="statusBadge">v4.0 PRO</span>
     </header>
 
-    <!-- PILIH MATA PELAJARAN -->
     <div class="subject-nav">
         <button class="sub-btn active" data-sub="fisika" onclick="selectSubject('fisika')">⚛️ Fisika</button>
         <button class="sub-btn" data-sub="kimia" onclick="selectSubject('kimia')">🧪 Kimia</button>
         <button class="sub-btn" data-sub="biologi" onclick="selectSubject('biologi')">🌿 Biologi</button>
     </div>
 
-    <!-- PILIH TOPIK EKSPERIMEN (3 PER MAPEL) -->
     <div class="exp-selector-box">
         <select id="expSelect" onchange="selectExperiment()">
             <option value="0">1. Ayunan Bandul & Gravitasi</option>
             <option value="1">2. Gerak Parabola (Proyektil)</option>
             <option value="2">3. Hukum Ohm & Rangkaian Listrik</option>
+            <option value="3">4. Gelombang & Efek Doppler</option>
+            <option value="4">5. Optik & Pembiasan (Hukum Snellius)</option>
         </select>
     </div>
 
-    <!-- PILIH MODE INTERAKSI -->
     <div class="mode-tabs">
         <button class="tab-btn active" id="tabCam" onclick="switchMode('camera')">📷 Kamera AR Live</button>
         <button class="tab-btn" id="tabSim" onclick="switchMode('sim')">🎛️ Lab Virtual Sentuh</button>
     </div>
 
-    <!-- VIEWPORT UTAMA -->
     <div class="viewport">
         <div id="cameraView" style="width:100%; height:100%;">
             <video id="video" autoplay playsinline></video>
@@ -56,7 +54,6 @@
         <canvas id="simCanvas"></canvas>
     </div>
 
-    <!-- PANEL METRIK & KONTROL -->
     <div class="panel">
         <div class="metrics">
             <div class="metric-box">
@@ -64,19 +61,29 @@
                 <strong id="m1Val">1.42 s</strong>
             </div>
             <div class="metric-box">
-                <small id="m2Label">Parameter 2</small>
+                <small id="m2Label">Gravitasi (g)</small>
                 <strong id="m2Val">9.8 m/s²</strong>
             </div>
             <div class="metric-box">
-                <small id="m3Label">Status</small>
+                <small id="m3Label">Status Gerak</small>
                 <strong id="m3Val">STATIS</strong>
             </div>
+        </div>
+
+        <div class="edu-card">
+            <div class="edu-header">
+                <span>📖 Analisis & Konsep Ilmiah</span>
+                <span class="edu-formula" id="expFormula">T = 2π√(L/g)</span>
+            </div>
+            <p id="expDesc">
+                Sistem melacak perubahan posisi piksel untuk menghitung frekuensi osilasi. Periode ayunan (T) berbanding lurus dengan akar panjang tali (L).
+            </p>
         </div>
 
         <div class="controls-area">
             <div id="camControls">
                 <p id="camHint" style="font-size:0.74rem; color:var(--text-muted); margin-bottom:8px;">
-                    💡 Ayunkan benda di depan target kamera untuk melacak frekuensi & periode osilasi secara real-time.
+                    💡 Ayunkan benda di depan lingkaran target untuk mengukur frekuensi & periode osilasi.
                 </p>
                 <div class="btn-row">
                     <button class="btn btn-primary" id="btnStartCam" onclick="startCamera()">▶ Aktifkan Kamera AR</button>
@@ -87,15 +94,15 @@
             <div id="simControls" style="display:none;">
                 <div class="slider-group">
                     <div class="slider-header">
-                        <span id="s1Label">Variabel 1</span>
-                        <span id="s1Val" style="font-weight:bold;">50</span>
+                        <span id="s1Label">Panjang Tali (cm)</span>
+                        <span id="s1Val" style="font-weight:bold;">0.50 m</span>
                     </div>
                     <input type="range" id="slider1" min="10" max="100" value="50" oninput="onSimInput()">
                 </div>
                 <div class="slider-group">
                     <div class="slider-header">
-                        <span id="s2Label">Variabel 2</span>
-                        <span id="s2Val" style="font-weight:bold;">30</span>
+                        <span id="s2Label">Sudut Simpangan (°)</span>
+                        <span id="s2Val" style="font-weight:bold;">30°</span>
                     </div>
                     <input type="range" id="slider2" min="5" max="90" value="30" oninput="onSimInput()">
                 </div>
@@ -112,7 +119,7 @@
     <script src="script.js"></script>
     <script>
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('./sw.js');
+            navigator.serviceWorker.register('./sw.js').catch(() => {});
         }
     </script>
 </body>
